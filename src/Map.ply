@@ -1,0 +1,582 @@
+'' Persistent ordered map backed by a height-balanced AVL tree, with full prelude instances and O(log n) lookup, insert, delete, and extrema.
+
+(
+  Map, Entry,
+  emptyMap, singleton, isEmpty,
+  lookup, member, findMin, findMax,
+  insert, insertWith, delete, pop, alter, update,
+  union, unionWith, unions,
+  intersection, intersectionWith, difference, isSubmap,
+  keys, values, toEntries, fromEntries, fromFoldable, fromFoldableWith,
+  foldWithKey, mapWithKey, filterWithKey,
+  mapMaybe, mapMaybeWithKey, traverseWithKey
+) @
+
+"@plylang/prelude" (
+  Show, Setoid, Ord, Semigroup, Monoid, Functor, Applicative, Foldable, Traversable, Filterable,
+  Ordering, LT, EQ, GT,
+  show, equal, lte, lt, gt, compare, max, concat, map, fold, size, filter,
+  chain, and, lift3, of, intercalate, add, sub, inc
+) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, isJust ) ~
+"@plylang/arrays/Array/ST" ( new, push, unsafeFreeze ) ~
+
+.Node ( k v. Node .height Num .key k .value v .left ( Map k v ) .right ( Map k v ) ) ;
+
+'' A persistent ordered map backed by a height-balanced AVL tree.
+.Map ( k v. Tip | Bin ( Node k v ) ) ;
+
+'' A key-value entry returned by toEntries and accepted by fromEntries.
+.Entry ( k v. Entry .key k .value v ) ;
+
+' --------------------------------------------------------------------------------------------------
+' Internal AVL helpers
+
+.height ( ( Map k v ) -- Num ) [
+  Tip -> drop 0,
+  Bin -> Bin>> height>>
+] ::
+
+.recomputeHeight ( ( Node k v ) -- ( Node k v ) ) [
+  dup [ left>> height ] [ right>> height ] bi max 1 add >>height
+] ::
+
+.node ( k v ( Map k v ) ( Map k v ) -- ( Map k v ) ) [
+  dup2 [ height ] bia max 1 add
+  unrot [ unrot ] dip2
+  Node Bin
+] ::
+
+.withLeft ( ( Map k v ) ( Map k v ) -- ( Map k v ) ) [
+  _ Bin -> Bin>> swap >>left recomputeHeight Bin,
+  _ Tip -> nip
+] ::
+
+.withRight ( ( Map k v ) ( Map k v ) -- ( Map k v ) ) [
+  _ Bin -> Bin>> swap >>right recomputeHeight Bin,
+  _ Tip -> nip
+] ::
+
+.balanceFactor ( ( Map k v ) -- Num ) [
+  Tip -> drop 0,
+  Bin -> Bin>> [ left>> height ] [ right>> height ] bi sub
+] ::
+
+.rotRight ( ( Map k v ) -- ( Map k v ) ) [
+  Bin ->
+    dup Bin>> left>>
+    [ Bin -> dup Bin>> right>> rot withLeft swap withRight,
+      Tip -> drop ] call,
+  Tip ->
+] ::
+
+.rotLeft ( ( Map k v ) -- ( Map k v ) ) [
+  Bin ->
+    dup Bin>> right>>
+    [ Bin -> dup Bin>> left>> rot withRight swap withLeft,
+      Tip -> drop ] call,
+  Tip ->
+] ::
+
+.rebalance ( ( Map k v ) -- ( Map k v ) ) [
+  Tip -> ,
+  Bin ->
+    dup balanceFactor
+    dup 1 gt
+    [ drop dup Bin>> left>> balanceFactor 0 lt
+      [ dup Bin>> left>> rotLeft swap withLeft rotRight ]
+      [ rotRight ] if ]
+    [ -1 lt
+      [ dup Bin>> right>> balanceFactor 0 gt
+        [ dup Bin>> right>> rotRight swap withRight rotLeft ]
+        [ rotLeft ] if ]
+      [ ] if ]
+    if
+] ::
+
+.balance ( k v ( Map k v ) ( Map k v ) -- ( Map k v ) ) [
+  node rebalance
+] ::
+
+.popMin ( ( Map k v ) -- ( Map k v ) k v ) [
+  Bin ->
+    Bin>> dup left>>
+    [ Tip -> drop [ right>> ] [ key>> ] [ value>> ] tri,
+      Bin -> popMin [ >>left recomputeHeight Bin rebalance ] dip2 ] call,
+  Tip -> "popMin on empty Map" throw
+] ::
+
+.merge ( ( Map k v ) ( Map k v ) -- ( Map k v ) ) [
+  Tip _ -> nip,
+  _ Tip -> drop,
+  Bin Bin -> popMin swap2 balance
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Entry instances
+
+( Show k, Show v => Show ( Entry k v ) ) [
+  .show [
+    [ key>> show ] [ value>> show ] bi
+    ": " swap concat concat
+  ]
+] #
+
+( Setoid k, Setoid v => Setoid ( Entry k v ) ) [
+  .equal [
+    dup2 [ key>> ] bia equal
+    [ [ value>> ] bia equal ]
+    [ drop2 false ] if
+  ]
+] #
+
+( Ord k, Ord v => Ord ( Entry k v ) ) [
+  .lte [
+    dup2 [ key>> ] bia compare
+    [ LT -> drop2 drop true,
+      GT -> drop2 drop false,
+      EQ -> drop [ value>> ] bia lte ] call
+  ]
+] #
+
+' --------------------------------------------------------------------------------------------------
+' Map instances
+
+( Ord k => Semigroup, Monoid ( Map k v ) ) [
+  .concat [ union ]
+  .empty [ Tip ]
+] #
+
+( Setoid k, Setoid v => Setoid ( Map k v ) ) [
+  .equal [ [ toEntries ] bia equal ]
+] #
+
+( Ord k, Ord v => Ord ( Map k v ) ) [
+  .lte [ [ toEntries ] bia lte ]
+] #
+
+( Show k, Show v => Show ( Map k v ) ) [
+  .show [
+    toEntries [ show ] map ", " intercalate
+    "{ " swap concat " }" concat
+  ]
+] #
+
+( Functor ( Map k ) ) [
+  .map [ [ [ nip ] dip call ] cons mapWithKey ]
+] #
+
+( Foldable ( Map k ) ) [
+  .fold [ [ [ nip ] dip call ] cons foldWithKey ]
+] #
+
+( Traversable ( Map k ) ) [
+  .traverse [ [ [ nip ] dip call ] cons traverseWithKey ]
+] #
+
+( Ord k => Filterable ( Map k ) ) [
+  .filter [ [ [ nip ] dip call ] cons filterWithKey ]
+  .partition [ partitionMap ]
+] #
+
+.partitionMap ( Ord k => ( Map k v ) ( v -- Bool ) -- ( Map k v ) ( Map k v ) ) [
+  .Split ( k v. Split .yes ( Map k v ) .no ( Map k v ) ) ;
+  .step ( Ord k => ( Split k v ) k v ( v -- Bool ) -- ( Split k v ) ) [
+    [ dup ] dip call
+    [ [ Split>> ] dip2 [ swap ] dip2 insert swap Split ]
+    [ [ Split>> ] dip2 insert Split ]
+    if
+  ] ::
+  [ step ] cons Tip Tip Split swap foldWithKey Split>>
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Construction & queries
+
+'' An empty map.
+.emptyMap ( -- ( Map k v ) ) [ Tip ] ::
+"emptyMap isEmpty" < true > [ emptyMap isEmpty ] ??
+
+'' A map containing a single key-value pair.
+.singleton ( k v -- ( Map k v ) ) [ Tip Tip node ] ::
+"singleton lookup" < 10 Just > [ "a" 10 singleton "a" lookup ] ??
+
+'' True when the map contains no entries.
+.isEmpty ( ( Map k v ) -- Bool ) [
+  Tip -> drop true,
+  Bin -> drop false
+] ::
+"isEmpty on singleton" < false > [ "a" 10 singleton isEmpty ] ??
+
+'' Looks up the value for a key.
+.lookup ( Ord k => ( Map k v ) k -- ( Maybe v ) ) [
+  Tip _ -> drop2 Nothing,
+  Bin _ ->
+    [ Bin>> ] dip
+    dup2 [ key>> ] dip swap compare
+    [ EQ -> drop2 value>> Just,
+      LT -> drop [ left>> ] dip lookup,
+      GT -> drop [ right>> ] dip lookup ] call
+] ::
+"lookup hit" < 10 Just > [ "a" 10 singleton "a" lookup ] ??
+"lookup miss" < Nothing > [ "a" 10 singleton "b" lookup ] ??
+
+'' True when the key is present in the map.
+.member ( Ord k => ( Map k v ) k -- Bool ) [ lookup isJust ] ::
+"member check" < true > [ "a" 10 singleton "a" member ] ??
+
+'' Returns the entry with the smallest key in O(log n) time.
+.findMin ( ( Map k v ) -- ( Maybe ( Entry k v ) ) ) [
+  Tip -> drop Nothing,
+  Bin ->
+    Bin>> dup left>>
+    [ Tip -> drop [ key>> ] [ value>> ] bi Entry Just,
+      Bin -> nip findMin ] call
+] ::
+"findMin returns smallest entry" < 1 "a" Entry Just > [
+  emptyMap 5 "e" insert 2 "b" insert 8 "h" insert 1 "a" insert 3 "c" insert
+  findMin
+] ??
+
+'' Returns the entry with the largest key in O(log n) time.
+.findMax ( ( Map k v ) -- ( Maybe ( Entry k v ) ) ) [
+  Tip -> drop Nothing,
+  Bin ->
+    Bin>> dup right>>
+    [ Tip -> drop [ key>> ] [ value>> ] bi Entry Just,
+      Bin -> nip findMax ] call
+] ::
+"findMax returns largest entry" < 8 "h" Entry Just > [
+  emptyMap 5 "e" insert 2 "b" insert 8 "h" insert 1 "a" insert 3 "c" insert
+  findMax
+] ??
+
+' --------------------------------------------------------------------------------------------------
+' Modification
+
+'' Inserts or replaces a key-value entry, rebalancing the tree.
+.insert ( Ord k => ( Map k v ) k v -- ( Map k v ) ) [
+  Tip _ _ -> [ drop ] dip2 singleton,
+  Bin _ _ ->
+    [ [ Bin>> ] dip dup2 [ key>> ] dip swap compare ] dip swap
+    [ EQ -> drop [ drop ] dip >>value Bin,
+      LT -> drop [ dup left>> ] dip2 insert >>left recomputeHeight Bin rebalance,
+      GT -> drop [ dup right>> ] dip2 insert >>right recomputeHeight Bin rebalance ] call
+] ::
+"insert replaces value" < 99 Just > [
+  emptyMap "x" 1 insert "x" 99 insert "x" lookup
+] ??
+
+'' Inserts a key-value entry; if the key already exists, calls the quotation with old (lower) and new (upper) values.
+.insertWith ( Ord k => ( Map k v ) k v ( v v -- v ) -- ( Map k v ) ) [
+  [ [ dup2 lookup ] dip ] dip
+  rot
+  [ Just -> Just>> unrot call insert,
+    Nothing -> drop2 insert ] call
+] ::
+"insertWith combines old lower new upper" < 7 Just > [
+  emptyMap "a" 10 insert "a" 3 [ sub ] insertWith "a" lookup
+] ??
+
+'' Removes a key if present, returning the updated map.
+.delete ( Ord k => ( Map k v ) k -- ( Map k v ) ) [
+  Tip _ -> drop,
+  Bin _ ->
+    [ Bin>> ] dip
+    dup2 [ key>> ] dip swap compare
+    [ EQ -> drop2 [ left>> ] [ right>> ] bi merge,
+      LT -> drop [ dup left>> ] dip delete >>left recomputeHeight Bin rebalance,
+      GT -> drop [ dup right>> ] dip delete >>right recomputeHeight Bin rebalance ] call
+] ::
+"delete removes key" < < "a" "c" > > [
+  emptyMap "a" 1 insert "b" 2 insert "c" 3 insert "b" delete keys
+] ??
+
+'' Removes a key if present, returning both the updated map and the removed value.
+.pop ( Ord k => ( Map k v ) k -- ( Map k v ) ( Maybe v ) ) [
+  dup2 lookup [ delete ] dip
+] ::
+"pop returns value and remaining" < < "a" "c" > 20 Just > [
+  emptyMap "a" 10 insert "b" 20 insert "c" 30 insert
+  "b" pop [ keys ] dip
+] ??
+
+'' Updates, inserts, or removes the entry at a key using a quotation on Maybe.
+.alter ( Ord k => ( Map k v ) k ( ( Maybe v ) -- ( Maybe v ) ) -- ( Map k v ) ) [
+  [ dup2 lookup ] dip call
+  [ Just -> Just>> insert,
+    Nothing -> drop delete ] call
+] ::
+
+'' Updates or deletes the value at an existing key; does nothing if the key is absent.
+.update ( Ord k => ( Map k v ) k ( v -- ( Maybe v ) ) -- ( Map k v ) ) [
+  [ chain ] cons alter
+] ::
+"update modifies existing key" < 20 Just > [
+  emptyMap "a" 10 insert "a" [ 10 add Just ] update "a" lookup
+] ??
+
+'' Combines two maps; entries in the upper map override entries in the lower map.
+.union ( Ord k => ( Map k v ) ( Map k v ) -- ( Map k v ) ) [
+  swap [ insert ] foldWithKey
+] ::
+"union right overrides" < < 1 20 3 > > [
+  emptyMap "a" 1 insert "b" 2 insert
+  emptyMap "b" 20 insert "c" 3 insert
+  union values
+] ??
+
+'' Combines two maps, resolving key collisions with the quotation ( lowerVal upperVal -- merged ).
+.unionWith ( Ord k => ( Map k v ) ( Map k v ) ( v v -- v ) -- ( Map k v ) ) [
+  [ swap ] dip [ insertWith ] cons foldWithKey
+] ::
+"unionWith merges collisions" < < 1 22 3 > > [
+  emptyMap "a" 1 insert "b" 2 insert
+  emptyMap "b" 20 insert "c" 3 insert
+  [ add ] unionWith values
+] ??
+
+'' Left-biased union of all maps in a Foldable; earlier maps win on duplicate keys.
+.unions ( Ord k, Foldable f => ( f ( Map k v ) ) -- ( Map k v ) ) [
+  Tip [ [ drop ] unionWith ] fold
+] ::
+
+'' Keeps entries from the lower map whose keys also exist in the upper map.
+.intersection ( Ord k => ( Map k v ) ( Map k w ) -- ( Map k v ) ) [
+  [ nip swap member ] cons filterWithKey
+] ::
+"intersection keeps lower values for shared keys" < < "b" 2 Entry > > [
+  emptyMap "a" 1 insert "b" 2 insert
+  emptyMap "b" "two" insert "c" "three" insert
+  intersection toEntries
+] ??
+
+'' Combines values for keys present in both maps using ( lowerVal upperVal -- merged ).
+.intersectionWith ( Ord k => ( Map k a ) ( Map k b ) ( a b -- c ) -- ( Map k c ) ) [
+  .step ( Ord k => k a ( Map k b ) ( a b -- c ) -- ( Maybe c ) ) [
+    [ rot lookup ] dip
+    swap
+    [ Just -> Just>> swap call Just,
+      Nothing -> drop2 drop Nothing ] call
+  ] ::
+  [ step ] cons cons mapMaybeWithKey
+] ::
+
+'' Keeps entries from the lower map whose keys are not in the upper map.
+.difference ( Ord k => ( Map k v ) ( Map k w ) -- ( Map k v ) ) [
+  swap [ drop delete ] foldWithKey
+] ::
+"difference removes upper keys" < < "a" 1 Entry > > [
+  emptyMap "a" 1 insert "b" 2 insert
+  emptyMap "b" "x" insert "c" "y" insert
+  difference toEntries
+] ??
+
+'' True when every key-value pair in the lower map exists with an equal value in the upper map.
+.isSubmap ( Ord k, Setoid v => ( Map k v ) ( Map k v ) -- Bool ) [
+  .step ( Ord k, Setoid v => Bool k v ( Map k v ) -- Bool ) [
+    [ swap ] dip swap lookup swap Just equal and
+  ] ::
+  [ step ] cons true swap foldWithKey
+] ::
+"isSubmap true" < true > [
+  emptyMap "a" 1 insert "c" 3 insert
+  emptyMap "a" 1 insert "b" 2 insert "c" 3 insert
+  isSubmap
+] ??
+
+' --------------------------------------------------------------------------------------------------
+' Traversals & conversions
+
+'' Folds all entries in ascending key order.
+.foldWithKey ( ( Map k v ) b ( b k v -- b ) -- b ) [
+  Tip _ _ -> drop nip,
+  Bin _ _ ->
+    [ Bin>> dup left>> ] dip2
+    dup [ foldWithKey ] dip
+    rot dup right>> swap
+    [ key>> ] [ value>> ] bi
+    [ unrot ] dip2 rot
+    dup [ call ] dip
+    foldWithKey
+] ::
+
+.quad ( a ( a -- b ) ( a -- c ) ( a -- d ) ( a -- e ) -- b c d e ) [
+  [ [ dup ] dip2 bi rot ] dip2 bi
+] ::
+
+'' Maps every value with access to its key, preserving tree structure.
+.mapWithKey ( ( Map k v ) ( k v -- w ) -- ( Map k w ) ) [
+  Tip _ -> drop2 Tip,
+  Bin _ ->
+    [ Bin>> ] dip
+    [ [ swap [ key>> ] [ value>> ] bi rot call ] cons ]
+    [ [ swap left>> swap mapWithKey ] cons ]
+    [ [ swap right>> swap mapWithKey ] cons ] tri
+    [ [ height>> ] [ key>> ] ] dip3
+    quint Node Bin
+] ::
+
+.quint ( a ( a -- b ) ( a -- c ) ( a -- d ) ( a -- e ) ( a -- f ) -- b c d e f ) [
+  [ [ dup ] dip2 bi rot ] dip3 tri
+] ::
+
+'' Keeps only entries for which the predicate returns true.
+.filterWithKey ( Ord k => ( Map k v ) ( k v -- Bool ) -- ( Map k v ) ) [
+  .step ( Ord k => ( Map k v ) k v ( k v -- Bool ) -- ( Map k v ) ) [
+    [ dup2 ] dip call [ insert ] [ drop2 ] if
+  ] ::
+  [ step ] cons Tip swap foldWithKey
+] ::
+
+'' Maps each value to a Maybe and keeps only Just entries.
+.mapMaybe ( Ord k => ( Map k a ) ( a -- ( Maybe b ) ) -- ( Map k b ) ) [
+  [ [ nip ] dip call ] cons mapMaybeWithKey
+] ::
+
+'' Maps each key-value pair to a Maybe and keeps only Just entries.
+.mapMaybeWithKey ( Ord k => ( Map k a ) ( k a -- ( Maybe b ) ) -- ( Map k b ) ) [
+  .step ( Ord k => ( Map k b ) k a ( k a -- ( Maybe b ) ) -- ( Map k b ) ) [
+    [ dup ] dip2 call
+    [ Just -> Just>> insert,
+      Nothing -> drop2 ] call
+  ] ::
+  [ step ] cons Tip swap foldWithKey
+] ::
+
+'' Traverses all entries in ascending key order with access to keys, preserving tree structure.
+.traverseWithKey ( Applicative f => ( Map k a ) ( k a -- ( f b ) ) -- ( f ( Map k b ) ) ) [
+  Tip _ -> drop2 Tip of,
+  Bin _ ->
+    [ Bin>> ] dip
+    [ [ swap left>> swap traverseWithKey ] cons ]
+    [ [ swap [ key>> ] [ value>> ] bi rot call ] cons ]
+    [ [ swap right>> swap traverseWithKey ] cons ] tri
+    [ [ height>> ] [ key>> ] bi [ swap2 [ rot ] dip2 [ swap ] dip Node Bin ] cons cons ]
+    quad lift3
+] ::
+
+'' All keys in ascending order.
+.keys ( ( Map k v ) -- ( Array k ) ) [
+  new [ drop push ] foldWithKey unsafeFreeze
+] ::
+"keys in ascending order" < < "a" "b" > > [
+  emptyMap "b" 2 insert "a" 1 insert keys
+] ??
+
+'' All values in ascending key order.
+.values ( ( Map k v ) -- ( Array v ) ) [
+  new [ nip push ] foldWithKey unsafeFreeze
+] ::
+"values in ascending key order" < < 1 2 > > [
+  emptyMap "b" 2 insert "a" 1 insert values
+] ??
+
+'' All entries in ascending key order.
+.toEntries ( ( Map k v ) -- ( Array ( Entry k v ) ) ) [
+  new [ Entry push ] foldWithKey unsafeFreeze
+] ::
+
+'' Builds a map from an array of entries; later entries win on duplicate keys.
+.fromEntries ( Ord k => ( Array ( Entry k v ) ) -- ( Map k v ) ) [
+  fromFoldable
+] ::
+"fromEntries roundtrip" < < "a" "b" > > [
+  < "b" 2 Entry "a" 1 Entry > fromEntries keys
+] ??
+
+'' Builds a map from any Foldable of entries; later entries win on duplicate keys.
+.fromFoldable ( Ord k, Foldable f => ( f ( Entry k v ) ) -- ( Map k v ) ) [
+  Tip [ Entry>> insert ] fold
+] ::
+"fromFoldable builds map from Maybe" < < "k" 42 Entry > > [
+  "k" 42 Entry Just fromFoldable toEntries
+] ??
+
+'' Builds a map from any Foldable of entries, combining duplicate keys with ( old new -- merged ).
+.fromFoldableWith ( Ord k, Foldable f => ( f ( Entry k v ) ) ( v v -- v ) -- ( Map k v ) ) [
+  [ [ Entry>> ] dip insertWith ] cons Tip swap fold
+] ::
+"fromFoldableWith combines duplicates in order" < < "a" 7 Entry "b" 5 Entry > > [
+  < "a" 10 Entry "b" 5 Entry "a" 3 Entry > [ sub ] fromFoldableWith toEntries
+] ??
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+
+"insert ascending stays sorted" < < 1 2 3 4 5 6 7 > > [
+  emptyMap
+  1 "a" insert 2 "b" insert 3 "c" insert 4 "d" insert
+  5 "e" insert 6 "f" insert 7 "g" insert
+  keys
+] ?
+"insert descending stays sorted" < < 1 2 3 4 5 6 7 > > [
+  emptyMap
+  7 "g" insert 6 "f" insert 5 "e" insert 4 "d" insert
+  3 "c" insert 2 "b" insert 1 "a" insert
+  keys
+] ?
+"delete removes root and rebalances" < < 1 2 3 5 6 7 > > [
+  emptyMap
+  1 1 insert 2 2 insert 3 3 insert 4 4 insert 5 5 insert 6 6 insert 7 7 insert
+  4 delete keys
+] ?
+"functor map" < < 2 3 > > [
+  emptyMap "a" 1 insert "b" 2 insert [ inc ] map values
+] ?
+"foldable size" < 3 > [
+  emptyMap "a" 1 insert "b" 2 insert "c" 3 insert size
+] ?
+"filter" < < "b" "c" > > [
+  emptyMap "a" 1 insert "b" 2 insert "c" 3 insert [ 1 gt ] filter keys
+] ?
+"insertWith inserts new key" < 10 Just > [
+  emptyMap "a" 10 [ sub ] insertWith "a" lookup
+] ?
+"update deletes on Nothing" < false > [
+  emptyMap "a" 10 insert "a" [ drop Nothing ] update "a" member
+] ?
+"update ignores missing key" < < "a" > > [
+  emptyMap "a" 10 insert "b" [ 1 add Just ] update keys
+] ?
+"intersectionWith combines shared values in order" < < "b" 7 Entry > > [
+  emptyMap "a" 1 insert "b" 10 insert
+  emptyMap "b" 3 insert "c" 4 insert
+  [ sub ] intersectionWith toEntries
+] ?
+"unions is left-biased" < < "a" 1 Entry "b" 2 Entry "c" 4 Entry > > [
+  <
+    emptyMap "a" 1 insert "b" 2 insert
+    emptyMap "b" 20 insert "c" 4 insert
+    emptyMap "a" 100 insert
+  > unions toEntries
+] ?
+"isSubmap false on different value" < false > [
+  emptyMap "a" 1 insert "b" 99 insert
+  emptyMap "a" 1 insert "b" 2 insert
+  isSubmap
+] ?
+"isSubmap false on missing key" < false > [
+  emptyMap "a" 1 insert "z" 9 insert
+  emptyMap "a" 1 insert "b" 2 insert
+  isSubmap
+] ?
+"findMin empty" < Nothing > [ emptyMap findMin ] ?
+"findMax empty" < Nothing > [ emptyMap findMax ] ?
+"mapMaybe transforms and filters" < < "b" 12 Entry "c" 13 Entry > > [
+  emptyMap "a" 1 insert "b" 2 insert "c" 3 insert
+  [ dup 1 gt [ 10 add Just ] [ drop Nothing ] if ] mapMaybe toEntries
+] ?
+"mapMaybeWithKey uses key and value" < < "b" "b:2" Entry > > [
+  emptyMap "a" 1 insert "b" 2 insert
+  [ dup 1 gt [ show ":" swap concat concat Just ] [ drop2 Nothing ] if ] mapMaybeWithKey toEntries
+] ?
+"traverseWithKey succeeds with key and value" < < "a" "a=1" Entry "b" "b=2" Entry > Just > [
+  emptyMap "a" 1 insert "b" 2 insert
+  [ show "=" swap concat concat Just ] traverseWithKey
+  [ toEntries ] map
+] ?
+"traverseWithKey short-circuits on Nothing" < Nothing > [
+  emptyMap "a" 1 insert "b" 2 insert
+  [ nip dup 1 gt [ drop Nothing ] [ Just ] if ] traverseWithKey
+] ?

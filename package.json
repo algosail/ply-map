@@ -1,0 +1,49 @@
+{
+  "name": "@plylang/map",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/algosail/ply-map.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "plylang build --exports",
+    "test": "plylang test",
+    "doc": "plylang docs --out README.md"
+  },
+  "ply": {
+    "source": "src",
+    "out": "dist",
+    "entry": "Map",
+    "language": 2
+  },
+  "devDependencies": {
+    "@plylang/plylang": "^2.0.6"
+  },
+  "dependencies": {
+    "@plylang/arrays": "1.0.0",
+    "@plylang/maybe": "1.0.0",
+    "@plylang/prelude": "2.0.0"
+  },
+  "exports": {
+    ".": {
+      "ply": "./dist/Map.d.ply",
+      "import": "./dist/Map.js"
+    },
+    "./Map": {
+      "ply": "./dist/Map.d.ply",
+      "import": "./dist/Map.js"
+    }
+  },
+  "description": "Persistent height-balanced ordered map (AVL tree) for Ply"
+}
