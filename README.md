@@ -4,11 +4,11 @@ Persistent ordered map backed by a height-balanced AVL tree, with full prelude i
 
 ### Types
 
-#### `.Map ( k v. Tip | Bin ( Node k v ) ) ;`
+#### `..opaque Map k v ;`
 
 A persistent ordered map backed by a height-balanced AVL tree.
 
-#### `.Entry ( k v. Entry .key k .value v ) ;`
+#### `.data Entry k v .key k .value v ;`
 
 A key-value entry returned by toEntries and accepted by fromEntries.
 
@@ -29,7 +29,7 @@ A key-value entry returned by toEntries and accepted by fromEntries.
 
 ### Words
 
-#### `.emptyMap ( -- ( Map k v ) ) ::`
+#### `.def emptyMap ( -- ( Map k v ) ) ;`
 
 An empty map.
 
@@ -37,7 +37,7 @@ An empty map.
 emptyMap isEmpty  ' => true
 ```
 
-#### `.singleton ( k v -- ( Map k v ) ) ::`
+#### `.def singleton ( k v -- ( Map k v ) ) ;`
 
 A map containing a single key-value pair.
 
@@ -45,7 +45,7 @@ A map containing a single key-value pair.
 "a" 10 singleton "a" lookup  ' => 10 Just
 ```
 
-#### `.isEmpty ( ( Map k v ) -- Bool ) ::`
+#### `.def isEmpty ( ( Map k v ) -- Bool ) ;`
 
 True when the map contains no entries.
 
@@ -53,7 +53,7 @@ True when the map contains no entries.
 "a" 10 singleton isEmpty  ' => false
 ```
 
-#### `.lookup ( Ord k => ( Map k v ) k -- ( Maybe v ) ) ::`
+#### `.def lookup ( Ord k => ( Map k v ) k -- ( Maybe v ) ) ;`
 
 Looks up the value for a key.
 
@@ -62,7 +62,7 @@ Looks up the value for a key.
 "a" 10 singleton "b" lookup  ' => Nothing
 ```
 
-#### `.member ( Ord k => ( Map k v ) k -- Bool ) ::`
+#### `.def member ( Ord k => ( Map k v ) k -- Bool ) ;`
 
 True when the key is present in the map.
 
@@ -70,7 +70,7 @@ True when the key is present in the map.
 "a" 10 singleton "a" member  ' => true
 ```
 
-#### `.findMin ( ( Map k v ) -- ( Maybe ( Entry k v ) ) ) ::`
+#### `.def findMin ( ( Map k v ) -- ( Maybe ( Entry k v ) ) ) ;`
 
 Returns the entry with the smallest key in O(log n) time.
 
@@ -78,7 +78,7 @@ Returns the entry with the smallest key in O(log n) time.
 emptyMap 5 "e" insert 2 "b" insert 8 "h" insert 1 "a" insert 3 "c" insert findMin  ' => 1 "a" Entry Just
 ```
 
-#### `.findMax ( ( Map k v ) -- ( Maybe ( Entry k v ) ) ) ::`
+#### `.def findMax ( ( Map k v ) -- ( Maybe ( Entry k v ) ) ) ;`
 
 Returns the entry with the largest key in O(log n) time.
 
@@ -86,7 +86,7 @@ Returns the entry with the largest key in O(log n) time.
 emptyMap 5 "e" insert 2 "b" insert 8 "h" insert 1 "a" insert 3 "c" insert findMax  ' => 8 "h" Entry Just
 ```
 
-#### `.insert ( Ord k => ( Map k v ) k v -- ( Map k v ) ) ::`
+#### `.def insert ( Ord k => ( Map k v ) k v -- ( Map k v ) ) ;`
 
 Inserts or replaces a key-value entry, rebalancing the tree.
 
@@ -94,7 +94,7 @@ Inserts or replaces a key-value entry, rebalancing the tree.
 emptyMap "x" 1 insert "x" 99 insert "x" lookup  ' => 99 Just
 ```
 
-#### `.insertWith ( Ord k => ( Map k v ) k v ( v v -- v ) -- ( Map k v ) ) ::`
+#### `.def insertWith ( Ord k => ( Map k v ) k v ( v v -- v ) -- ( Map k v ) ) ;`
 
 Inserts a key-value entry; if the key already exists, calls the quotation with old (lower) and new (upper) values.
 
@@ -102,7 +102,7 @@ Inserts a key-value entry; if the key already exists, calls the quotation with o
 emptyMap "a" 10 insert "a" 3 [ sub ] insertWith "a" lookup  ' => 7 Just
 ```
 
-#### `.delete ( Ord k => ( Map k v ) k -- ( Map k v ) ) ::`
+#### `.def delete ( Ord k => ( Map k v ) k -- ( Map k v ) ) ;`
 
 Removes a key if present, returning the updated map.
 
@@ -110,7 +110,7 @@ Removes a key if present, returning the updated map.
 emptyMap "a" 1 insert "b" 2 insert "c" 3 insert "b" delete keys  ' => < "a" "c" >
 ```
 
-#### `.pop ( Ord k => ( Map k v ) k -- ( Map k v ) ( Maybe v ) ) ::`
+#### `.def pop ( Ord k => ( Map k v ) k -- ( Map k v ) ( Maybe v ) ) ;`
 
 Removes a key if present, returning both the updated map and the removed value.
 
@@ -118,11 +118,11 @@ Removes a key if present, returning both the updated map and the removed value.
 emptyMap "a" 10 insert "b" 20 insert "c" 30 insert "b" pop [ keys ] dip  ' => < "a" "c" > 20 Just
 ```
 
-#### `.alter ( Ord k => ( Map k v ) k ( ( Maybe v ) -- ( Maybe v ) ) -- ( Map k v ) ) ::`
+#### `.def alter ( Ord k => ( Map k v ) k ( ( Maybe v ) -- ( Maybe v ) ) -- ( Map k v ) ) ;`
 
 Updates, inserts, or removes the entry at a key using a quotation on Maybe.
 
-#### `.update ( Ord k => ( Map k v ) k ( v -- ( Maybe v ) ) -- ( Map k v ) ) ::`
+#### `.def update ( Ord k => ( Map k v ) k ( v -- ( Maybe v ) ) -- ( Map k v ) ) ;`
 
 Updates or deletes the value at an existing key; does nothing if the key is absent.
 
@@ -130,7 +130,7 @@ Updates or deletes the value at an existing key; does nothing if the key is abse
 emptyMap "a" 10 insert "a" [ 10 add Just ] update "a" lookup  ' => 20 Just
 ```
 
-#### `.union ( Ord k => ( Map k v ) ( Map k v ) -- ( Map k v ) ) ::`
+#### `.def union ( Ord k => ( Map k v ) ( Map k v ) -- ( Map k v ) ) ;`
 
 Combines two maps; entries in the upper map override entries in the lower map.
 
@@ -138,7 +138,7 @@ Combines two maps; entries in the upper map override entries in the lower map.
 emptyMap "a" 1 insert "b" 2 insert emptyMap "b" 20 insert "c" 3 insert union values  ' => < 1 20 3 >
 ```
 
-#### `.unionWith ( Ord k => ( Map k v ) ( Map k v ) ( v v -- v ) -- ( Map k v ) ) ::`
+#### `.def unionWith ( Ord k => ( Map k v ) ( Map k v ) ( v v -- v ) -- ( Map k v ) ) ;`
 
 Combines two maps, resolving key collisions with the quotation ( lowerVal upperVal -- merged ).
 
@@ -146,11 +146,11 @@ Combines two maps, resolving key collisions with the quotation ( lowerVal upperV
 emptyMap "a" 1 insert "b" 2 insert emptyMap "b" 20 insert "c" 3 insert [ add ] unionWith values  ' => < 1 22 3 >
 ```
 
-#### `.unions ( Ord k, Foldable f => ( f ( Map k v ) ) -- ( Map k v ) ) ::`
+#### `.def unions ( Ord k, Foldable f => ( f ( Map k v ) ) -- ( Map k v ) ) ;`
 
 Left-biased union of all maps in a Foldable; earlier maps win on duplicate keys.
 
-#### `.intersection ( Ord k => ( Map k v ) ( Map k w ) -- ( Map k v ) ) ::`
+#### `.def intersection ( Ord k => ( Map k v ) ( Map k w ) -- ( Map k v ) ) ;`
 
 Keeps entries from the lower map whose keys also exist in the upper map.
 
@@ -158,11 +158,11 @@ Keeps entries from the lower map whose keys also exist in the upper map.
 emptyMap "a" 1 insert "b" 2 insert emptyMap "b" "two" insert "c" "three" insert intersection toEntries  ' => < "b" 2 Entry >
 ```
 
-#### `.intersectionWith ( Ord k => ( Map k a ) ( Map k b ) ( a b -- c ) -- ( Map k c ) ) ::`
+#### `.def intersectionWith ( Ord k => ( Map k a ) ( Map k b ) ( a b -- c ) -- ( Map k c ) ) ;`
 
 Combines values for keys present in both maps using ( lowerVal upperVal -- merged ).
 
-#### `.difference ( Ord k => ( Map k v ) ( Map k w ) -- ( Map k v ) ) ::`
+#### `.def difference ( Ord k => ( Map k v ) ( Map k w ) -- ( Map k v ) ) ;`
 
 Keeps entries from the lower map whose keys are not in the upper map.
 
@@ -170,7 +170,7 @@ Keeps entries from the lower map whose keys are not in the upper map.
 emptyMap "a" 1 insert "b" 2 insert emptyMap "b" "x" insert "c" "y" insert difference toEntries  ' => < "a" 1 Entry >
 ```
 
-#### `.isSubmap ( Ord k, Setoid v => ( Map k v ) ( Map k v ) -- Bool ) ::`
+#### `.def isSubmap ( Ord k, Setoid v => ( Map k v ) ( Map k v ) -- Bool ) ;`
 
 True when every key-value pair in the lower map exists with an equal value in the upper map.
 
@@ -178,31 +178,31 @@ True when every key-value pair in the lower map exists with an equal value in th
 emptyMap "a" 1 insert "c" 3 insert emptyMap "a" 1 insert "b" 2 insert "c" 3 insert isSubmap  ' => true
 ```
 
-#### `.foldWithKey ( ( Map k v ) b ( b k v -- b ) -- b ) ::`
+#### `.def foldWithKey ( ( Map k v ) b ( b k v -- b ) -- b ) ;`
 
 Folds all entries in ascending key order.
 
-#### `.mapWithKey ( ( Map k v ) ( k v -- w ) -- ( Map k w ) ) ::`
+#### `.def mapWithKey ( ( Map k v ) ( k v -- w ) -- ( Map k w ) ) ;`
 
 Maps every value with access to its key, preserving tree structure.
 
-#### `.filterWithKey ( Ord k => ( Map k v ) ( k v -- Bool ) -- ( Map k v ) ) ::`
+#### `.def filterWithKey ( Ord k => ( Map k v ) ( k v -- Bool ) -- ( Map k v ) ) ;`
 
 Keeps only entries for which the predicate returns true.
 
-#### `.mapMaybe ( Ord k => ( Map k a ) ( a -- ( Maybe b ) ) -- ( Map k b ) ) ::`
+#### `.def mapMaybe ( Ord k => ( Map k a ) ( a -- ( Maybe b ) ) -- ( Map k b ) ) ;`
 
 Maps each value to a Maybe and keeps only Just entries.
 
-#### `.mapMaybeWithKey ( Ord k => ( Map k a ) ( k a -- ( Maybe b ) ) -- ( Map k b ) ) ::`
+#### `.def mapMaybeWithKey ( Ord k => ( Map k a ) ( k a -- ( Maybe b ) ) -- ( Map k b ) ) ;`
 
 Maps each key-value pair to a Maybe and keeps only Just entries.
 
-#### `.traverseWithKey ( Applicative f => ( Map k a ) ( k a -- ( f b ) ) -- ( f ( Map k b ) ) ) ::`
+#### `.def traverseWithKey ( Applicative f => ( Map k a ) ( k a -- ( f b ) ) -- ( f ( Map k b ) ) ) ;`
 
 Traverses all entries in ascending key order with access to keys, preserving tree structure.
 
-#### `.keys ( ( Map k v ) -- ( Array k ) ) ::`
+#### `.def keys ( ( Map k v ) -- ( Array k ) ) ;`
 
 All keys in ascending order.
 
@@ -210,7 +210,7 @@ All keys in ascending order.
 emptyMap "b" 2 insert "a" 1 insert keys  ' => < "a" "b" >
 ```
 
-#### `.values ( ( Map k v ) -- ( Array v ) ) ::`
+#### `.def values ( ( Map k v ) -- ( Array v ) ) ;`
 
 All values in ascending key order.
 
@@ -218,11 +218,11 @@ All values in ascending key order.
 emptyMap "b" 2 insert "a" 1 insert values  ' => < 1 2 >
 ```
 
-#### `.toEntries ( ( Map k v ) -- ( Array ( Entry k v ) ) ) ::`
+#### `.def toEntries ( ( Map k v ) -- ( Array ( Entry k v ) ) ) ;`
 
 All entries in ascending key order.
 
-#### `.fromEntries ( Ord k => ( Array ( Entry k v ) ) -- ( Map k v ) ) ::`
+#### `.def fromEntries ( Ord k => ( Array ( Entry k v ) ) -- ( Map k v ) ) ;`
 
 Builds a map from an array of entries; later entries win on duplicate keys.
 
@@ -230,7 +230,7 @@ Builds a map from an array of entries; later entries win on duplicate keys.
 < "b" 2 Entry "a" 1 Entry > fromEntries keys  ' => < "a" "b" >
 ```
 
-#### `.fromFoldable ( Ord k, Foldable f => ( f ( Entry k v ) ) -- ( Map k v ) ) ::`
+#### `.def fromFoldable ( Ord k, Foldable f => ( f ( Entry k v ) ) -- ( Map k v ) ) ;`
 
 Builds a map from any Foldable of entries; later entries win on duplicate keys.
 
@@ -238,7 +238,7 @@ Builds a map from any Foldable of entries; later entries win on duplicate keys.
 "k" 42 Entry Just fromFoldable toEntries  ' => < "k" 42 Entry >
 ```
 
-#### `.fromFoldableWith ( Ord k, Foldable f => ( f ( Entry k v ) ) ( v v -- v ) -- ( Map k v ) ) ::`
+#### `.def fromFoldableWith ( Ord k, Foldable f => ( f ( Entry k v ) ) ( v v -- v ) -- ( Map k v ) ) ;`
 
 Builds a map from any Foldable of entries, combining duplicate keys with ( old new -- merged ).
 

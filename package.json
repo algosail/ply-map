@@ -1,6 +1,7 @@
 {
   "name": "@plylang/map",
-  "version": "1.0.1",
+  "version": "3.0.0",
+  "description": "Persistent height-balanced ordered map (AVL tree) for Ply",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,15 +26,15 @@
     "source": "src",
     "out": "dist",
     "entry": "Map",
-    "language": 2
+    "language": 3
   },
   "devDependencies": {
-    "@plylang/plylang": "^2.1.0"
+    "@plylang/plylang": "^3.0.0"
   },
   "dependencies": {
-    "@plylang/arrays": "^1.0.1",
-    "@plylang/maybe": "^1.0.1",
-    "@plylang/prelude": "^2.1.0"
+    "@plylang/arrays": "^3.0.0",
+    "@plylang/maybe": "^3.0.0",
+    "@plylang/prelude": "^3.0.0"
   },
   "exports": {
     ".": {
@@ -44,6 +45,5 @@
       "ply": "./dist/Map.d.ply",
       "import": "./dist/Map.js"
     }
-  },
-  "description": "Persistent height-balanced ordered map (AVL tree) for Ply"
+  }
 }
